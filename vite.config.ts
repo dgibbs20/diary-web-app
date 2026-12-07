@@ -203,8 +203,6 @@ function vitePluginStorageProxy(): Plugin {
   };
 }
 
-const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy()];
-
 // Backend the web app calls. Vercel sets VERCEL_ENV at build time: preview
 // deployments use staging so unreleased branches never touch production data.
 const PRODUCTION_API = "https://api.diary.gmxquantum.com";
@@ -213,6 +211,29 @@ const DIARY_API_BASE =
   process.env.VITE_API_BASE ||
   (process.env.VERCEL_ENV === "preview" ? STAGING_API : PRODUCTION_API);
 const DIARY_CLIENT = `web/${(process.env.VERCEL_GIT_COMMIT_SHA || "local").slice(0, 7)}`;
+
+// The page's CSP (client/index.html) only lets the app connect to the
+// production API. Builds that call another API (Vercel previews -> staging)
+// swap that one origin for theirs; production builds leave index.html
+// untouched. Fails the build if the CSP no longer has the expected text, so
+// the two can't silently drift apart. Checked by scripts/check-csp.mjs.
+export const CSP_CONNECT_SRC = "connect-src 'self' https://api.diary.gmxquantum.com;";
+export function cspForApiBase(html: string, apiBase: string): string {
+  const count = html.split(CSP_CONNECT_SRC).length - 1;
+  if (count !== 1) {
+    throw new Error(`index.html: expected exactly one "${CSP_CONNECT_SRC}", found ${count}`);
+  }
+  if (apiBase === "https://api.diary.gmxquantum.com") return html;
+  return html.replace(CSP_CONNECT_SRC, `connect-src 'self' ${apiBase};`);
+}
+function vitePluginCspApiBase(apiBase: string): Plugin {
+  return {
+    name: "diary-csp-api-base",
+    transformIndexHtml: { order: "pre", handler: html => cspForApiBase(html, apiBase) },
+  };
+}
+
+const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy(), vitePluginCspApiBase(DIARY_API_BASE)];
 
 export default defineConfig({
   plugins,
