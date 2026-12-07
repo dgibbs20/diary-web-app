@@ -3,7 +3,15 @@
  * Handles all communication with the Flask backend
  */
 
-const API_BASE = 'https://api.diary.gmxquantum.com';
+import i18n from '@/i18n';
+
+// Production builds talk to production; Vercel preview builds talk to staging
+// (see vite.config.ts). Override with VITE_API_BASE.
+declare const __DIARY_API_BASE__: string;
+declare const __DIARY_CLIENT__: string;
+const API_BASE: string = __DIARY_API_BASE__;
+// Lets the backend tell consent-capable clients from older ones.
+const CLIENT_HEADER = { 'X-Diary-Client': __DIARY_CLIENT__ };
 
 // Token management
 let accessToken: string | null = null;
@@ -26,6 +34,7 @@ export function getTokens() {
 }
 
 export function clearTokens() {
+  resetAiConsent();
   accessToken = null;
   tokenExpiry = null;
   localStorage.removeItem('diary_access_token');
@@ -69,6 +78,7 @@ async function authFetch(url: string, options: RequestInit = {}): Promise<Respon
   }
 
   const headers: Record<string, string> = {
+    ...CLIENT_HEADER,
     ...(options.headers as Record<string, string> || {}),
   };
   if (at) headers['Authorization'] = `Bearer ${at}`;
@@ -228,19 +238,22 @@ export const aiApi = {
     userStyle?: string,
     language?: string
   ) {
-    const res = await authFetch('/api/ai/companion', {
-      method: 'POST',
-      body: JSON.stringify({
-        message,
-        mode,
-        entry_context: entryContext || '',
-        history,
-        user_name: userName || '',
-        register_profile: userStyle || 'general',
-        lang_code: language || 'en',
-      }),
-    });
-    const json = await res.json();
+    const post = async () => {
+      const res = await authFetch('/api/ai/companion', {
+        method: 'POST',
+        body: JSON.stringify({
+          message,
+          mode,
+          entry_context: entryContext || '',
+          history,
+          user_name: userName || '',
+          register_profile: userStyle || 'general',
+          lang_code: language || 'en',
+        }),
+      });
+      return res.json();
+    };
+    const json = await withAiConsent(post);
     if (json.success && json.data) {
       return { success: true, response: json.data.response, model: json.data.model, usage: json.usage };
     }
@@ -515,19 +528,136 @@ export const subscriptionApi = {
 // ============ MEDIA / OCR API ============
 
 export const mediaApi = {
+  // Handwriting images go to OpenAI: only with AI consent.
   async ocrImage(formData: FormData) {
-    const res = await authFetch('/api/media/ocr', {
-      method: 'POST',
-      body: formData,
+    return withAiConsent(async () => {
+      const res = await authFetch('/api/media/ocr', {
+        method: 'POST',
+        body: formData,
+      });
+      return res.json();
     });
-    return res.json();
   },
 
   async batchImport(formData: FormData) {
-    const res = await authFetch('/api/media/ocr/batch-import', {
-      method: 'POST',
-      body: formData,
+    return withAiConsent(async () => {
+      const res = await authFetch('/api/media/ocr/batch-import', {
+        method: 'POST',
+        body: formData,
+      });
+      return res.json();
     });
-    return res.json();
   },
 };
+
+// ============ AI CONSENT (Apple 5.1.2(i)) ============
+// Before any personal data goes to Anthropic or OpenAI the user sees the
+// disclosure (AiConsentDialog) and agrees. The answer is stored on the server,
+// so it follows the user across devices; held here in memory only.
+
+/** The disclosure version this build shows (backend CURRENT_AI_CONSENT_VERSION). */
+export const AI_CONSENT_VERSION = '2026-12-v1';
+
+export type AiConsentState = 'granted' | 'outdated' | 'withdrawn' | 'none' | 'unknown';
+export interface AiConsentStatus {
+  state: AiConsentState;
+  version?: string | null;
+  current_version?: string;
+}
+
+let aiConsentStatus: AiConsentStatus = { state: 'unknown' };
+let aiConsentUi: (() => Promise<boolean>) | null = null;
+let aiConsentPending: Promise<boolean> | null = null;
+const aiConsentListeners = new Set<() => void>();
+
+function setAiConsent(status: AiConsentStatus) {
+  aiConsentStatus = status;
+  aiConsentListeners.forEach(cb => cb());
+}
+
+export function getAiConsentStatus(): AiConsentStatus {
+  return aiConsentStatus;
+}
+
+export function subscribeAiConsent(cb: () => void): () => void {
+  aiConsentListeners.add(cb);
+  return () => { aiConsentListeners.delete(cb); };
+}
+
+export function isAiConsentGranted(): boolean {
+  return aiConsentStatus.state === 'granted'
+    && (aiConsentStatus.current_version ?? AI_CONSENT_VERSION) === AI_CONSENT_VERSION;
+}
+
+/** The server asks for a newer disclosure than this build shows. */
+export function aiConsentNeedsRefresh(): boolean {
+  return !!aiConsentStatus.current_version && aiConsentStatus.current_version !== AI_CONSENT_VERSION;
+}
+
+export function resetAiConsent() {
+  setAiConsent({ state: 'unknown' });
+}
+
+/** Called once by AiConsentDialog: shows the disclosure, resolves with the answer. */
+export function registerAiConsentUi(show: (() => Promise<boolean>) | null) {
+  aiConsentUi = show;
+}
+
+export const aiConsentApi = {
+  async refresh(): Promise<AiConsentStatus> {
+    const res = await authFetch('/api/user/ai-consent');
+    const json = await res.json();
+    if (json?.ai_consent) setAiConsent(json.ai_consent);
+    return aiConsentStatus;
+  },
+  /** Records consent to AI_CONSENT_VERSION. Throws on failure. */
+  async grant(): Promise<void> {
+    const res = await authFetch('/api/user/ai-consent', {
+      method: 'POST',
+      body: JSON.stringify({ version: AI_CONSENT_VERSION, platform: 'web' }),
+    });
+    const json = await res.json();
+    if (json?.ai_consent) setAiConsent(json.ai_consent);
+    if (!res.ok || !isAiConsentGranted()) throw new Error(json?.error?.code || 'CONSENT_FAILED');
+  },
+  /** Turns AI off on every device and deletes the AI's memory notes. Throws on failure. */
+  async withdraw(): Promise<void> {
+    const res = await authFetch('/api/user/ai-consent', {
+      method: 'DELETE',
+      body: JSON.stringify({ platform: 'web' }),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json?.error?.code || 'WITHDRAW_FAILED');
+    if (json?.ai_consent) setAiConsent(json.ai_consent);
+  },
+};
+
+/** True once the user allows AI. With prompt false, never shows the dialog. */
+export async function ensureAiConsent({ prompt = true } = {}): Promise<boolean> {
+  if (isAiConsentGranted()) return true;
+  if (aiConsentStatus.state === 'unknown') {
+    try { await aiConsentApi.refresh(); } catch { /* offline: ask anyway */ }
+    if (isAiConsentGranted()) return true;
+  }
+  if (!prompt || !aiConsentUi) return false;
+  aiConsentPending ??= aiConsentUi().finally(() => { aiConsentPending = null; });
+  return aiConsentPending;
+}
+
+function aiConsentDeclined() {
+  return {
+    success: false,
+    error: { code: 'AI_CONSENT_DECLINED', message: i18n.t('aiConsent_declinedNotice') },
+  };
+}
+
+/** Runs an AI request after consent; if the server still says consent is
+ * missing (withdrawn on another device), asks again and retries once. */
+async function withAiConsent(request: () => Promise<any>): Promise<any> {
+  if (!(await ensureAiConsent())) return aiConsentDeclined();
+  const json = await request();
+  if (json?.error?.code !== 'AI_CONSENT_REQUIRED') return json;
+  resetAiConsent();
+  if (!(await ensureAiConsent())) return aiConsentDeclined();
+  return request();
+}

@@ -4,6 +4,7 @@ import NotFound from "@/pages/NotFound";
 import { Route, Switch, useLocation } from "wouter";
 import { useEffect, type ReactElement } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
+import AiConsentDialog from "./components/AiConsentDialog";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Header from "./components/Header";
@@ -76,6 +77,7 @@ function App() {
               }}
             />
             <AppLayout />
+            <AiConsentDialog />
           </TooltipProvider>
         </AuthProvider>
       </ThemeProvider>

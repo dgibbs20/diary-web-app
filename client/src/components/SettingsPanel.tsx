@@ -6,13 +6,13 @@
  * - Ghost Mode: Elite-only, free users see PaywallModal
  * - Export PDF: Elite-only, free users see PaywallModal
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { User, Lock, Download, Moon, Sun, Crown, Eye, EyeOff, Loader2, Check, Smartphone, Ghost, Shield, ArrowRight, Globe, X, Trash2, AlertTriangle } from 'lucide-react';
+import { User, Lock, Download, Moon, Sun, Crown, Eye, EyeOff, Loader2, Check, Smartphone, Ghost, Shield, ArrowRight, Globe, X, Trash2, AlertTriangle, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { userApi, exportApi } from '@/lib/api';
+import { userApi, exportApi, aiConsentApi, ensureAiConsent, getAiConsentStatus, isAiConsentGranted, subscribeAiConsent } from '@/lib/api';
 import { LANGUAGE_OPTIONS } from '@/i18n';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
@@ -455,6 +455,99 @@ function PreferencesSection({ theme, toggleTheme }: { theme: string; toggleTheme
   );
 }
 
+/** AI features on/off (Apple 5.1.2(i)). Off withdraws consent on every
+ * device and deletes the AI's memory notes, after a warning. */
+function AiFeaturesToggle() {
+  const { t } = useTranslation();
+  const [enabled, setEnabled] = useState<boolean | null>(
+    getAiConsentStatus().state === 'unknown' ? null : isAiConsentGranted(),
+  );
+  const [busy, setBusy] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+
+  useEffect(() => {
+    const unsubscribe = subscribeAiConsent(() => setEnabled(isAiConsentGranted()));
+    aiConsentApi.refresh().then(() => setEnabled(isAiConsentGranted())).catch(() => {});
+    return unsubscribe;
+  }, []);
+
+  const turnOn = async () => {
+    setBusy(true);
+    setEnabled(await ensureAiConsent());
+    setBusy(false);
+  };
+
+  const turnOff = async () => {
+    setConfirmOff(false);
+    setBusy(true);
+    try {
+      await aiConsentApi.withdraw();
+      setEnabled(false);
+    } catch {
+      toast.error(t('aiConsent_withdrawFailed'));
+    }
+    setBusy(false);
+  };
+
+  const on = enabled === true;
+  return (
+    <div className="p-5 rounded-xl" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div
+            className="w-10 h-10 rounded-full flex items-center justify-center"
+            style={{ background: on ? 'rgba(201,168,76,0.15)' : 'var(--muted)' }}
+          >
+            <Sparkles size={18} style={{ color: on ? GOLD : 'var(--muted-foreground)' }} />
+          </div>
+          <div>
+            <p className="text-sm font-semibold" style={{ color: 'var(--foreground)', fontFamily: FONT }}>
+              {t('aiConsent_settingsTitle')}
+            </p>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)', fontFamily: FONT }}>
+              {on ? t('aiConsent_settingsOn') : t('aiConsent_settingsOff')}
+            </p>
+          </div>
+        </div>
+        <button
+          onClick={() => (on ? setConfirmOff(true) : turnOn())}
+          disabled={busy || enabled === null}
+          aria-pressed={on}
+          aria-label={t('aiConsent_settingsTitle')}
+          data-testid="ai-features-toggle"
+          className="w-12 h-7 rounded-full relative transition-colors duration-300 rtl:-scale-x-100"
+          style={{ backgroundColor: on ? GOLD : 'var(--border)', opacity: busy || enabled === null ? 0.6 : 1 }}
+        >
+          <div
+            className="absolute top-0.5 left-0 w-6 h-6 rounded-full bg-white shadow-sm transition-transform duration-300"
+            style={{ transform: on ? 'translateX(22px)' : 'translateX(2px)' }}
+          />
+        </button>
+      </div>
+      <AlertDialog open={confirmOff} onOpenChange={setConfirmOff}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle style={{ fontFamily: FONT }}>{t('aiConsent_withdrawTitle')}</AlertDialogTitle>
+            <AlertDialogDescription style={{ fontFamily: FONT }}>{t('aiConsent_withdrawBody')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel style={{ fontFamily: FONT }}>{t('aiConsent_withdrawCancel')}</AlertDialogCancel>
+            <button
+              type="button"
+              onClick={turnOff}
+              data-testid="ai-withdraw-confirm"
+              className="px-4 py-2 rounded-md text-sm font-semibold text-white"
+              style={{ backgroundColor: '#B8574D', fontFamily: FONT }}
+            >
+              {t('aiConsent_withdrawConfirm')}
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
 function SecuritySection() {
   const { t } = useTranslation();
   const { user, isElite, refreshUser } = useAuth();
@@ -527,6 +620,9 @@ function SecuritySection() {
   return (
     <>
       <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
+        {/* AI features (consent) */}
+        <AiFeaturesToggle />
+
         {/* Ghost Mode */}
         <div className="p-5 rounded-xl" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}>
           <div className="flex items-center justify-between">

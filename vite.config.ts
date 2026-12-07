@@ -205,8 +205,21 @@ function vitePluginStorageProxy(): Plugin {
 
 const plugins = [react(), tailwindcss(), jsxLocPlugin(), vitePluginManusRuntime(), vitePluginManusDebugCollector(), vitePluginStorageProxy()];
 
+// Backend the web app calls. Vercel sets VERCEL_ENV at build time: preview
+// deployments use staging so unreleased branches never touch production data.
+const PRODUCTION_API = "https://api.diary.gmxquantum.com";
+const STAGING_API = "https://api-staging.diary.gmxquantum.com";
+const DIARY_API_BASE =
+  process.env.VITE_API_BASE ||
+  (process.env.VERCEL_ENV === "preview" ? STAGING_API : PRODUCTION_API);
+const DIARY_CLIENT = `web/${(process.env.VERCEL_GIT_COMMIT_SHA || "local").slice(0, 7)}`;
+
 export default defineConfig({
   plugins,
+  define: {
+    __DIARY_API_BASE__: JSON.stringify(DIARY_API_BASE),
+    __DIARY_CLIENT__: JSON.stringify(DIARY_CLIENT),
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),

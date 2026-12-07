@@ -354,6 +354,8 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
           setPaywallFeature('ai_limit');
         } else if (errorCode === 'ELITE_ONLY' || errorCode === 'MODE_RESTRICTED') {
           setPaywallFeature('ai_modes');
+        } else if (errorCode === 'AI_CONSENT_DECLINED') {
+          toast(res.error?.message);
         } else {
           const errorMsg = res.error?.message || 'AI companion is unavailable right now.';
           toast.error(errorMsg);
