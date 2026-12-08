@@ -32,6 +32,8 @@ interface BackendStats {
   };
   account: { member_since: string; last_login: string | null };
   ai_reflection?: string;
+  /** The server skipped the AI reflection because AI is turned off. */
+  ai_consent_required?: boolean;
 }
 
 export default function AnalyticsPanel() {
@@ -179,6 +181,20 @@ export default function AnalyticsPanel() {
                   <StatCard key={card.label} card={card} idx={idx} />
                 ))}
               </div>
+
+              {/* AI is off: say how to get the reflection back */}
+              {!aiReflection && data?.ai_consent_required && (
+                <div
+                  className="p-6 rounded-xl flex items-start gap-2"
+                  style={{ border: '1px solid var(--border)', backgroundColor: 'var(--card)' }}
+                  data-testid="analytics-ai-consent-required"
+                >
+                  <Sparkles size={16} style={{ color: GOLD, marginTop: 3 }} />
+                  <p className="text-sm" style={{ color: 'var(--foreground)', fontFamily: FONT }}>
+                    {t('analytics_aiConsentRequired')}
+                  </p>
+                </div>
+              )}
 
               {/* AI Reflection */}
               {aiReflection && (

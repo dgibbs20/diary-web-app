@@ -505,7 +505,7 @@
   "aiConsent_keptHeading": "How long it's kept:",
   "aiConsent_keptProviders": "Anthropic deletes what diAry sends within 30 days, and OpenAI keeps text and image requests up to 30 days to check for abuse; either may keep content longer only if the law requires it or to enforce its usage policies.",
   "aiConsent_keptPhotos": "diAry doesn't store your photos on its servers. They're sent for that one request and not saved.",
-  "aiConsent_keptDiary": "diAry stores your journal, your AI chats and short notes the AI makes to remember you on its own servers. Turning AI off deletes those notes.",
+  "aiConsent_keptDiary": "diAry stores your journal (including voice recordings you save), your AI chats and short notes the AI makes to remember you on its own servers. Turning AI off deletes those notes.",
   "aiConsent_choiceHeading": "It's your choice.",
   "aiConsent_choiceBody": "Without AI, diAry still works: you can write, record and add photos, and AI features stay off. You can change this anytime in Settings.",
   "aiConsent_privacyPolicy": "Privacy Policy",
@@ -521,5 +521,7 @@
   "aiConsent_withdrawBody": "diAry will stop sending your content to Anthropic and OpenAI on all your devices, and will delete the notes the AI keeps to remember you. Those notes can't be recovered. Your journal and AI chats stay.",
   "aiConsent_withdrawConfirm": "Turn off",
   "aiConsent_withdrawCancel": "Cancel",
-  "aiConsent_withdrawFailed": "Couldn't turn off AI features. Check your connection and try again."
+  "aiConsent_withdrawFailed": "Couldn't turn off AI features. Check your connection and try again.",
+  "aiConsent_keptVoice": "OpenAI doesn't keep voice recordings sent for transcription.",
+  "analytics_aiConsentRequired": "Turn on AI in Settings to see your reflection"
 }

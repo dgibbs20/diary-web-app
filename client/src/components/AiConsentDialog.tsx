@@ -87,6 +87,7 @@ export default function AiConsentDialog() {
                 <p className="font-semibold" style={{ color: GOLD }}>{t('aiConsent_keptHeading')}</p>
                 <ul className="mt-2 space-y-1">
                   {bullet('aiConsent_keptProviders')}
+                  {bullet('aiConsent_keptVoice')}
                   {bullet('aiConsent_keptPhotos')}
                   {bullet('aiConsent_keptDiary')}
                 </ul>
