@@ -452,7 +452,7 @@
   "aiConsent_keptProviders": "Anthropic verwijdert wat diAry verstuurt binnen 30 dagen, en OpenAI bewaart tekst- en beeldverzoeken tot 30 dagen om misbruik te controleren; beide mogen inhoud alleen langer bewaren als de wet dat vereist of om hun gebruiksbeleid te handhaven.",
   "aiConsent_keptVoice": "OpenAI bewaart geen spraakopnames die voor transcriptie worden verstuurd.",
   "aiConsent_keptPhotos": "diAry slaat je foto's niet op zijn servers op. Ze worden alleen voor dat ene verzoek verstuurd en niet bewaard.",
-  "aiConsent_keptDiary": "diAry bewaart je dagboek (inclusief spraakopnames die je opslaat), je AI-chats en korte notities die de AI maakt om je te onthouden op zijn eigen servers. Als je AI uitzet, worden die notities verwijderd.",
+  "aiConsent_keptDiary": "diAry bewaart op zijn eigen servers je dagboek (inclusief spraakopnames die je opslaat), je AI-chats en korte notities die de AI maakt om je te onthouden. Als je AI uitzet, worden die notities verwijderd.",
   "aiConsent_choiceHeading": "Jij kiest.",
   "aiConsent_choiceBody": "Zonder AI werkt diAry gewoon: je kunt schrijven, opnemen en foto's toevoegen, en de AI-functies blijven uit. Je kunt dit altijd wijzigen in Instellingen.",
   "aiConsent_allow": "AI-functies toestaan",

@@ -461,7 +461,7 @@
   "aiConsent_refreshRequired": "Ricarica la pagina per vedere le informazioni più recenti sulla privacy dell'IA.",
   "aiConsent_declinedNotice": "Le funzioni di IA sono disattivate. Puoi attivarle in qualsiasi momento in Impostazioni.",
   "aiConsent_settingsTitle": "Funzioni di IA",
-  "aiConsent_settingsOn": "Attive. I tuoi contenuti vengono inviati ad Anthropic e OpenAI quando usi l'IA.",
+  "aiConsent_settingsOn": "Attivate. I tuoi contenuti vengono inviati ad Anthropic e OpenAI quando usi l'IA.",
   "aiConsent_settingsOff": "Disattivate. Nulla viene inviato alle aziende di IA.",
   "aiConsent_withdrawTitle": "Disattivare le funzioni di IA?",
   "aiConsent_withdrawBody": "diAry smetterà di inviare i tuoi contenuti ad Anthropic e OpenAI su tutti i tuoi dispositivi ed eliminerà le note che l'IA conserva per ricordarsi di te. Queste note non potranno essere recuperate. Il tuo diario e le tue chat con l'IA restano.",

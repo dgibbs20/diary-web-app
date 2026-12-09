@@ -450,7 +450,7 @@
   "aiConsent_whatProfile": "你新增的個人資料（姓名、代名詞、年齡和簡介），讓回覆更適合你",
   "aiConsent_keptHeading": "保留多久：",
   "aiConsent_keptProviders": "Anthropic 會在 30 天內刪除 diAry 傳送的內容；OpenAI 會將文字和圖片請求保留最多 30 天，以檢查是否遭到濫用。只有在法律要求或為執行其使用政策時，兩家公司才可能保留更久。",
-  "aiConsent_keptVoice": "OpenAI 不會保留傳送去轉寫的錄音。",
+  "aiConsent_keptVoice": "OpenAI 不會保留傳送用於轉寫的錄音。",
   "aiConsent_keptPhotos": "diAry 不會在其伺服器上儲存你的照片。照片只為該次請求傳送，不會被儲存。",
   "aiConsent_keptDiary": "diAry 會在自己的伺服器上儲存你的日記（包括你儲存的錄音）、你與 AI 的聊天，以及 AI 為記住你而做的簡短筆記。關閉 AI 會刪除這些筆記。",
   "aiConsent_choiceHeading": "由你決定。",
