@@ -12,7 +12,7 @@ import { User, Lock, Download, Moon, Sun, Crown, Eye, EyeOff, Loader2, Check, Sm
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { userApi, exportApi, aiConsentApi, ensureAiConsent, getAiConsentStatus, isAiConsentGranted, subscribeAiConsent } from '@/lib/api';
+import { userApi, exportApi, aiConsentApi, ensureAiConsent, getAiConsentStatus, getAiMemoryHasNotes, isAiConsentGranted, subscribeAiConsent } from '@/lib/api';
 import { LANGUAGE_OPTIONS } from '@/i18n';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
@@ -456,7 +456,8 @@ function PreferencesSection({ theme, toggleTheme }: { theme: string; toggleTheme
 }
 
 /** AI features on/off (Apple 5.1.2(i)). Off withdraws consent on every
- * device and deletes the AI's memory notes, after a warning. */
+ * device after a warning; it is a pause and the AI's memory notes stay.
+ * Below it, "Delete AI memory" erases the notes, AI on or off. */
 function AiFeaturesToggle() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState<boolean | null>(
@@ -540,6 +541,81 @@ function AiFeaturesToggle() {
               style={{ backgroundColor: '#B8574D', fontFamily: FONT }}
             >
               {t('aiConsent_withdrawConfirm')}
+            </button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AiMemoryDeleteRow />
+    </div>
+  );
+}
+
+/** "Delete AI memory", directly below the AI toggle. Always shown; disabled
+ * with the empty text when the server says the AI has no notes. */
+function AiMemoryDeleteRow() {
+  const { t } = useTranslation();
+  const [hasNotes, setHasNotes] = useState<boolean | null>(getAiMemoryHasNotes());
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+
+  // AiFeaturesToggle's refresh() fills ai_memory; listen for it and later changes.
+  useEffect(() => subscribeAiConsent(() => setHasNotes(getAiMemoryHasNotes())), []);
+
+  const empty = hasNotes === false;
+  const disabled = empty || busy;
+
+  const remove = async () => {
+    setConfirm(false);
+    setBusy(true);
+    try {
+      await aiConsentApi.deleteMemory();
+      setHasNotes(false);
+      toast.success(t('aiMemory_deleteSuccess'));
+    } catch {
+      toast.error(t('aiMemory_deleteFailed'));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <div className="mt-4 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
+      <button
+        type="button"
+        onClick={() => setConfirm(true)}
+        disabled={disabled}
+        aria-disabled={disabled}
+        data-testid="ai-memory-delete"
+        className="w-full flex items-center gap-3 text-start disabled:cursor-not-allowed"
+        style={{ opacity: empty ? 0.5 : busy ? 0.6 : 1 }}
+      >
+        <div className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center" style={{ background: 'var(--muted)' }}>
+          <Trash2 size={18} style={{ color: 'var(--muted-foreground)' }} />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" style={{ color: 'var(--foreground)', fontFamily: FONT }}>
+            {t('aiMemory_deleteButton')}
+          </p>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--muted-foreground)', fontFamily: FONT }}>
+            {empty ? t('aiMemory_deleteEmpty') : t('aiMemory_deleteSubtitle')}
+          </p>
+        </div>
+      </button>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle style={{ fontFamily: FONT }}>{t('aiMemory_deleteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription style={{ fontFamily: FONT }}>{t('aiMemory_deleteBody')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel style={{ fontFamily: FONT }}>{t('aiConsent_withdrawCancel')}</AlertDialogCancel>
+            <button
+              type="button"
+              onClick={remove}
+              data-testid="ai-memory-delete-confirm"
+              className="px-4 py-2 rounded-md text-sm font-semibold text-white"
+              style={{ backgroundColor: '#B8574D', fontFamily: FONT }}
+            >
+              {t('aiMemory_deleteConfirm')}
             </button>
           </AlertDialogFooter>
         </AlertDialogContent>

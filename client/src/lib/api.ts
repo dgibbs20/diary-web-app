@@ -35,6 +35,7 @@ export function getTokens() {
 
 export function clearTokens() {
   resetAiConsent();
+  resetAiMemory();
   accessToken = null;
   tokenExpiry = null;
   localStorage.removeItem('diary_access_token');
@@ -598,6 +599,24 @@ export function resetAiConsent() {
   setAiConsent({ state: 'unknown' });
 }
 
+// Whether the AI keeps memory notes about this user (server `ai_memory.has_notes`);
+// null until the server has said. Shares the consent listeners.
+let aiMemoryHasNotes: boolean | null = null;
+
+function setAiMemory(json: any) {
+  if (typeof json?.has_notes !== 'boolean') return;
+  aiMemoryHasNotes = json.has_notes;
+  aiConsentListeners.forEach(cb => cb());
+}
+
+export function getAiMemoryHasNotes(): boolean | null {
+  return aiMemoryHasNotes;
+}
+
+export function resetAiMemory() {
+  aiMemoryHasNotes = null;
+}
+
 /** Called once by AiConsentDialog: shows the disclosure, resolves with the answer. */
 export function registerAiConsentUi(show: (() => Promise<boolean>) | null) {
   aiConsentUi = show;
@@ -607,6 +626,7 @@ export const aiConsentApi = {
   async refresh(): Promise<AiConsentStatus> {
     const res = await authFetch('/api/user/ai-consent');
     const json = await res.json();
+    setAiMemory(json?.ai_memory);
     if (json?.ai_consent) setAiConsent(json.ai_consent);
     return aiConsentStatus;
   },
@@ -620,15 +640,27 @@ export const aiConsentApi = {
     if (json?.ai_consent) setAiConsent(json.ai_consent);
     if (!res.ok || !isAiConsentGranted()) throw new Error(json?.error?.code || 'CONSENT_FAILED');
   },
-  /** Turns AI off on every device and deletes the AI's memory notes. Throws on failure. */
+  /** Turns AI off on every device. A pause: the AI's memory notes stay
+   * (keep_memory) until deleteMemory(). Throws on failure. */
   async withdraw(): Promise<void> {
     const res = await authFetch('/api/user/ai-consent', {
       method: 'DELETE',
-      body: JSON.stringify({ platform: 'web' }),
+      body: JSON.stringify({ platform: 'web', keep_memory: true }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json?.error?.code || 'WITHDRAW_FAILED');
+    setAiMemory(json?.ai_memory);
     if (json?.ai_consent) setAiConsent(json.ai_consent);
+  },
+  /** Deletes the AI's memory notes, AI on or off. Throws on failure. */
+  async deleteMemory(): Promise<void> {
+    const res = await authFetch('/api/user/ai-memory', {
+      method: 'DELETE',
+      body: JSON.stringify({ platform: 'web' }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.success !== true) throw new Error(json?.error?.code || 'MEMORY_DELETE_FAILED');
+    setAiMemory(json?.ai_memory ?? { has_notes: false });
   },
 };
 
