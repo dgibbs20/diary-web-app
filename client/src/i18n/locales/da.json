@@ -468,7 +468,7 @@
   "aiConsent_withdrawConfirm": "Slå fra",
   "aiConsent_withdrawFailed": "AI-funktionerne kunne ikke slås fra. Tjek din forbindelse, og prøv igen.",
   "aiMemory_deleteButton": "Slet AI-hukommelse",
-  "aiMemory_deleteSubtitle": "Slet de noter, AI'en gemmer for at huske dig. Din dagbog og dine chats bevares.",
+  "aiMemory_deleteSubtitle": "Sletter de noter, AI'en gemmer for at huske dig. Din dagbog og dine chats bevares.",
   "aiMemory_deleteEmpty": "AI'en har ingen noter om dig lige nu.",
   "aiMemory_deleteTitle": "Slet AI-hukommelse?",
   "aiMemory_deleteBody": "AI'en glemmer det, den har lært om dig gennem jeres samtaler. Det kan ikke fortrydes. Din dagbog og dine AI-chats bevares, og hvis AI er slået til, begynder den at lære igen fra din næste samtale.",

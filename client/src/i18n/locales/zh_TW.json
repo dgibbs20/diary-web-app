@@ -471,7 +471,7 @@
   "aiMemory_deleteSubtitle": "清除 AI 為記住你而保留的筆記。你的日記和聊天會保留。",
   "aiMemory_deleteEmpty": "AI 目前沒有關於你的筆記。",
   "aiMemory_deleteTitle": "要刪除 AI 記憶嗎？",
-  "aiMemory_deleteBody": "AI 將忘記它從對話中了解到的關於你的一切。此操作無法復原。你的日記和 AI 聊天會保留；如果 AI 處於開啟狀態，它將從你的下一次對話開始重新學習。",
+  "aiMemory_deleteBody": "AI 將忘記它從對話中了解到的關於你的內容。此操作無法復原。你的日記和 AI 聊天會保留；如果 AI 處於開啟狀態，它將從你的下一次對話開始重新學習。",
   "aiMemory_deleteConfirm": "刪除",
   "aiMemory_deleteSuccess": "AI 記憶已刪除。",
   "aiMemory_deleteFailed": "無法刪除 AI 記憶。請檢查網路連線後再試一次。",

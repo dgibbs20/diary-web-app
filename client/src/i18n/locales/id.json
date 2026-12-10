@@ -468,7 +468,7 @@
   "aiConsent_withdrawConfirm": "Matikan",
   "aiConsent_withdrawFailed": "Fitur AI tidak dapat dimatikan. Periksa koneksimu lalu coba lagi.",
   "aiMemory_deleteButton": "Hapus memori AI",
-  "aiMemory_deleteSubtitle": "Hapus catatan yang disimpan AI untuk mengingatmu. Jurnal dan obrolanmu tetap ada.",
+  "aiMemory_deleteSubtitle": "Menghapus catatan yang disimpan AI untuk mengingatmu. Jurnal dan obrolanmu tetap ada.",
   "aiMemory_deleteEmpty": "Saat ini AI tidak punya catatan tentangmu.",
   "aiMemory_deleteTitle": "Hapus memori AI?",
   "aiMemory_deleteBody": "AI akan melupakan apa yang telah dipelajarinya tentangmu dari percakapanmu. Tindakan ini tidak dapat dibatalkan. Jurnal dan obrolan AI-mu tetap ada, dan jika AI aktif, AI akan mulai belajar lagi dari percakapanmu berikutnya.",
