@@ -8,9 +8,16 @@
  * loads that transcript into an editor and never re-saves the entry; the only
  * writes are the ones the user asks for (burn time, delete, clear chat).
  *
- * Entry actions kept from the editor: burn (schedule), export (PDF of the
- * entry, transcript markers and all), delete. Clear chat (with the media
- * warning) lives in the thread's header.
+ * Entry actions kept from the editor: burn, export (PDF of the entry,
+ * transcript markers and all), delete. Clear chat (with the media warning)
+ * lives in the thread's header.
+ *
+ * Burn matches the app (ai_chat_screen.dart `_showBurnOptions`,
+ * core/media/quick_chat_clear.dart `clearQuickChatNow`): the burn time is
+ * saved, then the chat is cleared on the server at once (DELETE
+ * ai-messages: messages and photo/video records); the entry itself burns at
+ * the chosen time. As in the app, picking the date and time is the only
+ * confirmation, and a failed clear is left to the server's burn.
  */
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
@@ -23,7 +30,7 @@ import BurnTimePicker from './BurnTimePicker';
 import BurnCountdown from './BurnCountdown';
 import ExportDialog from './ExportDialog';
 import PaywallModal from './PaywallModal';
-import { journalApi, exportApi } from '@/lib/api';
+import { journalApi, exportApi, aiMessagesApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import type { JournalEntry } from '@/pages/Dashboard';
 
@@ -49,6 +56,9 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showExportPaywall, setShowExportPaywall] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  // Bumped after a burn clears the chat: the thread remounts and reloads
+  // (empty) from the server.
+  const [threadVersion, setThreadVersion] = useState(0);
 
   // Another quick chat selected while this view stays mounted.
   useEffect(() => {
@@ -71,6 +81,14 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
         setBurnMode(on);
         setBurnDate(on ? date : null);
         if (res.entry) onUpdated(res.entry);
+        if (on) {
+          try {
+            await aiMessagesApi.deleteMessages(entry.id);
+          } catch {
+            console.error('[QuickChatThreadView] Clear on burn failed; the server removes everything at burn time');
+          }
+          setThreadVersion(v => v + 1);
+        }
       } else {
         toast.error(res?.error?.message || t('common_networkError'));
       }
@@ -202,10 +220,12 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
       <div className="flex-1 min-h-0 flex justify-center">
         <div className="h-full w-full max-w-2xl" style={{ borderLeft: '1px solid var(--border)', borderRight: '1px solid var(--border)' }}>
           <AiCompanion
+            key={`${entry.id}-${threadVersion}`}
             variant="thread"
             entryId={entry.id}
             isQuickChat
             userName={userName}
+            onEntryUpdated={onUpdated}
             onClose={onBack}
           />
         </div>

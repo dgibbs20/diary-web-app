@@ -23,6 +23,7 @@ import {
   Image as ImageIcon, Video,
 } from 'lucide-react';
 import { aiApi, aiMessagesApi, journalApi, exportApi, type CompanionHistoryTurn } from '@/lib/api';
+import { buildQuickChatTranscript } from '@/lib/quickChatTranscript';
 import { AI_MODES } from '@/lib/constants';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
@@ -48,6 +49,8 @@ interface AiCompanionProps {
   // 'drawer': the right-hand AI panel (default). 'thread': a saved quick
   // chat shown in the main canvas (QuickChatThreadView): full width, no close.
   variant?: 'drawer' | 'thread';
+  // Thread variant: the entry after its transcript content was rewritten.
+  onEntryUpdated?: (entry: import('@/pages/Dashboard').JournalEntry) => void;
   onClose: () => void;
   onQuickChatSaved?: () => void;
 }
@@ -60,6 +63,8 @@ interface ChatMessage {
   // Quick chat photos/videos sent from the app (lowercase client ids). The
   // files stay on the phone; the web only shows placeholders.
   mediaIds?: string[];
+  // Shown here only (an error notice): never saved, never in the transcript.
+  localOnly?: boolean;
 }
 
 interface AiMessageRecord {
@@ -77,6 +82,7 @@ interface AiMessageRecord {
 interface MediaRecord {
   client_media_id: string | null;
   media_type: string;
+  duration_seconds?: number | null;
 }
 
 type MediaKind = 'image' | 'video';
@@ -148,7 +154,7 @@ function downloadTextFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function AiCompanion({ entryContext, userName, entryId, isQuickChat = false, variant = 'drawer', onClose, onQuickChatSaved }: AiCompanionProps) {
+export default function AiCompanion({ entryContext, userName, entryId, isQuickChat = false, variant = 'drawer', onEntryUpdated, onClose, onQuickChatSaved }: AiCompanionProps) {
   const { t, i18n } = useTranslation();
   const { isElite, user } = useAuth();
   const companionName = user?.preferences?.companion_name;
@@ -178,6 +184,12 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
 
   // ── Saved quick chat thread: media kinds and clearing ──
   const [mediaKinds, setMediaKinds] = useState<Record<string, MediaKind>>({});
+  const [mediaDurations, setMediaDurations] = useState<Record<string, number>>({});
+  // Saved quick chat shown as a thread: after messages are sent here, the
+  // entry's transcript content is rewritten like the app does (debounced).
+  const [transcriptDirty, setTranscriptDirty] = useState(0);
+  const pendingTranscriptRef = useRef<{ entryId: number; content: string } | null>(null);
+  const transcriptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
@@ -245,12 +257,56 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
     setShowBurnPicker(false);
     setBurnCountdown('');
     setMediaKinds({});
+    setMediaDurations({});
     setShowClearConfirm(false);
     setIsClearing(false);
   };
 
   // Persists one message (with the time it was written) and swaps the local
   // id for the server's once saved. Fire-and-forget at call sites.
+  // ── Saved quick chat: keep the entry's transcript in step (as the app does) ──
+  // Only messages sent here mark it dirty, so opening a thread never writes.
+  const tracksTranscript = variant === 'thread' && isQuickChat && typeof entryId === 'number';
+  const markTranscriptDirty = () => {
+    if (tracksTranscript) setTranscriptDirty(n => n + 1);
+  };
+
+  const cancelTranscriptSave = () => {
+    if (transcriptTimerRef.current) clearTimeout(transcriptTimerRef.current);
+    transcriptTimerRef.current = null;
+    pendingTranscriptRef.current = null;
+  };
+
+  // Sends only `content` (a partial PUT): title, burn and input_method stay.
+  const flushTranscript = () => {
+    const pending = pendingTranscriptRef.current;
+    cancelTranscriptSave();
+    if (!pending) return;
+    journalApi.updateEntry(pending.entryId, { content: pending.content })
+      .then(res => {
+        if (res?.success && res.entry) onEntryUpdated?.(res.entry);
+        else console.error('[AiCompanion] Transcript update failed', { entryId: pending.entryId, code: res?.error?.code });
+      })
+      .catch(() => console.error('[AiCompanion] Transcript update failed', { entryId: pending.entryId }));
+  };
+
+  useEffect(() => {
+    if (transcriptDirty === 0 || !tracksTranscript || typeof entryId !== 'number') return;
+    const media: Record<string, { kind: MediaKind; durationSeconds?: number }> = {};
+    for (const [id, kind] of Object.entries(mediaKinds)) media[id] = { kind, durationSeconds: mediaDurations[id] };
+    const content = buildQuickChatTranscript(
+      (key, options) => i18n.t(key, options) as string,
+      messages.filter(m => !m.localOnly),
+      media,
+    );
+    pendingTranscriptRef.current = { entryId, content };
+    if (transcriptTimerRef.current) clearTimeout(transcriptTimerRef.current);
+    transcriptTimerRef.current = setTimeout(flushTranscript, 1500);
+  }, [transcriptDirty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the thread (or switching entry) saves what is still pending.
+  useEffect(() => () => flushTranscript(), [entryId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const persistMessage = async (id: number, msg: ChatMessage) => {
     const res = await aiMessagesApi.saveMessage(id, msg.role, msg.content, msg.timestamp.toISOString());
     const savedId = res?.id ?? res?.data?.id;
@@ -295,12 +351,16 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
             aiMessagesApi.getMediaRecords(id).then(mr => {
               if (cancelled || !mr?.success || !Array.isArray(mr.media)) return;
               const kinds: Record<string, MediaKind> = {};
+              const durations: Record<string, number> = {};
               for (const r of mr.media as MediaRecord[]) {
                 if (r.client_media_id && (r.media_type === 'image' || r.media_type === 'video')) {
-                  kinds[r.client_media_id.toLowerCase()] = r.media_type;
+                  const key = r.client_media_id.toLowerCase();
+                  kinds[key] = r.media_type;
+                  if (typeof r.duration_seconds === 'number') durations[key] = r.duration_seconds;
                 }
               }
               setMediaKinds(kinds);
+              setMediaDurations(durations);
             }).catch(() => {});
           }
         }
@@ -425,6 +485,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
       timestamp: new Date(),
     };
     setMessages(prev => [...prev, userMsg]);
+    markTranscriptDirty();
     setInput('');
     setIsLoading(true);
 
@@ -462,6 +523,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
           timestamp: new Date(),
         };
         setMessages(prev => [...prev, aiMsg]);
+        markTranscriptDirty();
         if (!isElite) setDailyUsage(prev => prev + 1);
         if (entryId) {
           persistMessage(entryId, aiMsg).catch(err => {
@@ -484,6 +546,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
             role: 'assistant',
             content: `*${errorMsg}*`,
             timestamp: new Date(),
+            localOnly: true,
           };
           setMessages(prev => [...prev, aiMsg]);
         }
@@ -632,6 +695,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
     try {
       const res = await aiMessagesApi.deleteMessages(entryId);
       if (res?.success) {
+        cancelTranscriptSave();
         setMessages([]);
         setMediaKinds({});
         setShowClearConfirm(false);

@@ -254,6 +254,13 @@ export default function Dashboard() {
     setPendingMoodForEntry(null);
   };
 
+  // An entry changed without the user navigating (quick chat burn time or
+  // transcript): refresh it in place; never re-select it.
+  const handleEntryUpdatedInPlace = (entry: JournalEntry) => {
+    setEntries(prev => prev.map(e => (e.id === entry.id ? entry : e)));
+    setSelectedEntry(prev => (prev?.id === entry.id ? entry : prev));
+  };
+
   const handleEntryDeleted = (id: number) => {
     setEntries(prev => prev.filter(e => e.id !== id));
     setSelectedEntry(null);
@@ -358,7 +365,7 @@ export default function Dashboard() {
                     userName={user?.fullname || user?.username}
                     onBack={handleBackToList}
                     onDeleted={handleEntryDeleted}
-                    onUpdated={handleEntrySaved}
+                    onUpdated={handleEntryUpdatedInPlace}
                   />
                 </motion.div>
               )}
