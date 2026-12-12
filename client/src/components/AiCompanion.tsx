@@ -20,8 +20,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   X, Send, Loader2, Crown, Lock,
   Save, Download, Flame, Trash2, Check, ChevronDown, Mail, FileText, Clock,
+  Image as ImageIcon, Video,
 } from 'lucide-react';
-import { aiApi, aiMessagesApi, journalApi, exportApi } from '@/lib/api';
+import { aiApi, aiMessagesApi, journalApi, exportApi, type CompanionHistoryTurn } from '@/lib/api';
 import { AI_MODES } from '@/lib/constants';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/contexts/AuthContext';
@@ -41,6 +42,9 @@ interface AiCompanionProps {
   entryContext?: string;
   userName?: string;
   entryId?: number | null;
+  // The open entry is a quick chat (input_method 'ai_quick_chat'): its
+  // messages may carry media_ids from the app.
+  isQuickChat?: boolean;
   onClose: () => void;
   onQuickChatSaved?: () => void;
 }
@@ -50,6 +54,9 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
+  // Quick chat photos/videos sent from the app (lowercase client ids). The
+  // files stay on the phone; the web only shows placeholders.
+  mediaIds?: string[];
 }
 
 interface AiMessageRecord {
@@ -58,8 +65,64 @@ interface AiMessageRecord {
   role: 'user' | 'assistant';
   content: string;
   created_at: string;
+  client_created_at?: string | null;
+  media_ids?: string[] | null;
   reaction: string | null;
   ai_reaction: string | null;
+}
+
+interface MediaRecord {
+  client_media_id: string | null;
+  media_type: string;
+}
+
+type MediaKind = 'image' | 'video';
+
+// The backend writes created_at without an offset (naive UTC).
+function parseServerTime(value: string | null | undefined): Date {
+  if (!value) return new Date();
+  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
+}
+
+// ── Placeholders for quick chat media that lives on the user's phone ──
+function MediaPlaceholders({ ids, kinds, alignEnd }: {
+  ids: string[];
+  kinds: Record<string, MediaKind>;
+  alignEnd: boolean;
+}) {
+  const { t } = useTranslation();
+  const items = ids.map(id => {
+    // Unknown ids (no record) count as photos, as the backend does.
+    const isVideo = kinds[id] === 'video';
+    return { id, isVideo, label: t(isVideo ? 'aiCompanion_videoOnPhone' : 'aiCompanion_photoOnPhone') };
+  });
+  return (
+    <div
+      role={items.length > 1 ? 'group' : undefined}
+      className={`flex flex-wrap gap-1.5 max-w-[85%] ${alignEnd ? 'justify-end' : 'justify-start'}`}
+    >
+      {items.map(item => (
+        <div
+          key={item.id}
+          role="note"
+          tabIndex={0}
+          aria-label={item.label}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C]"
+          style={{
+            background: 'var(--muted)',
+            color: 'var(--muted-foreground)',
+            border: '1px dashed var(--border)',
+            fontFamily: FONT,
+          }}
+        >
+          {item.isVideo
+            ? <Video size={14} aria-hidden="true" />
+            : <ImageIcon size={14} aria-hidden="true" />}
+          <span aria-hidden="true">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 // ── Utility: build transcript string from messages ──
@@ -82,7 +145,7 @@ function downloadTextFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function AiCompanion({ entryContext, userName, entryId, onClose, onQuickChatSaved }: AiCompanionProps) {
+export default function AiCompanion({ entryContext, userName, entryId, isQuickChat = false, onClose, onQuickChatSaved }: AiCompanionProps) {
   const { t, i18n } = useTranslation();
   const { isElite, user } = useAuth();
   const companionName = user?.preferences?.companion_name;
@@ -109,6 +172,11 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
   const [burnTime, setBurnTime] = useState<string>('');
   const [showBurnPicker, setShowBurnPicker] = useState(false);
   const [burnCountdown, setBurnCountdown] = useState<string>('');
+
+  // ── Saved quick chat thread: media kinds and clearing ──
+  const [mediaKinds, setMediaKinds] = useState<Record<string, MediaKind>>({});
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -173,6 +241,21 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     setBurnTime('');
     setShowBurnPicker(false);
     setBurnCountdown('');
+    setMediaKinds({});
+    setShowClearConfirm(false);
+    setIsClearing(false);
+  };
+
+  // Persists one message (with the time it was written) and swaps the local
+  // id for the server's once saved. Fire-and-forget at call sites.
+  const persistMessage = async (id: number, msg: ChatMessage) => {
+    const res = await aiMessagesApi.saveMessage(id, msg.role, msg.content, msg.timestamp.toISOString());
+    const savedId = res?.id ?? res?.data?.id;
+    if (res?.success && savedId != null) {
+      setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, id: String(savedId) } : m)));
+    } else {
+      throw new Error(res?.error?.code || 'SAVE_FAILED');
+    }
   };
 
   // Drives every entryId transition: initial mount, an ephemeral Quick Chat
@@ -193,12 +276,30 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
         const res = await aiMessagesApi.getMessages(id);
         if (cancelled) return;
         if (res.success && Array.isArray(res.messages) && res.messages.length > 0) {
-          setMessages(res.messages.map((m: AiMessageRecord) => ({
+          const loaded: ChatMessage[] = res.messages.map((m: AiMessageRecord) => ({
             id: String(m.id),
             role: m.role,
-            content: m.content,
-            timestamp: new Date(m.created_at),
-          })));
+            content: m.content ?? '',
+            timestamp: parseServerTime(m.client_created_at || m.created_at),
+            mediaIds: Array.isArray(m.media_ids) && m.media_ids.length > 0
+              ? m.media_ids.map(mid => String(mid).toLowerCase())
+              : undefined,
+          }));
+          setMessages(loaded);
+          if (loaded.some(m => m.mediaIds)) {
+            // Photo or video? Only the metadata records say; until they load
+            // (or if they can't), placeholders read as photos.
+            aiMessagesApi.getMediaRecords(id).then(mr => {
+              if (cancelled || !mr?.success || !Array.isArray(mr.media)) return;
+              const kinds: Record<string, MediaKind> = {};
+              for (const r of mr.media as MediaRecord[]) {
+                if (r.client_media_id && (r.media_type === 'image' || r.media_type === 'video')) {
+                  kinds[r.client_media_id.toLowerCase()] = r.media_type;
+                }
+              }
+              setMediaKinds(kinds);
+            }).catch(() => {});
+          }
         }
       } catch (err) {
         console.error('[AiCompanion] Failed to load persisted AI thread', { entryId: id, error: err });
@@ -209,13 +310,13 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
 
     // Uploads whatever's currently in local `messages` (an in-progress
     // ephemeral Quick Chat) to the newly-autosaved entry, one at a time and in
-    // order — the backend stamps created_at server-side at insert time, so
-    // parallel requests could land out of order.
+    // order. Each carries client_created_at, so the thread keeps the order the
+    // messages were written in.
     const migrateEphemeralMessages = async (id: number) => {
       if (messages.length === 0) return;
       for (const m of messages) {
         try {
-          await aiMessagesApi.saveMessage(id, m.role, m.content);
+          await persistMessage(id, m);
         } catch (err) {
           console.error('[AiCompanion] Failed to migrate ephemeral message to entry', { entryId: id, role: m.role, error: err });
         }
@@ -272,15 +373,16 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
           i18n.language
         );
         if (res.success && res.response) {
-          setMessages([{
+          const greet: ChatMessage = {
             id: Date.now().toString(),
             role: 'assistant',
             content: res.response,
             timestamp: new Date(),
-          }]);
+          };
+          setMessages([greet]);
           if (!isElite) setDailyUsage(prev => prev + 1);
           if (entryId) {
-            aiMessagesApi.saveMessage(entryId, 'assistant', res.response).catch(err => {
+            persistMessage(entryId, greet).catch(err => {
               console.error('[AiCompanion] Failed to persist auto-greet reply', { entryId, role: 'assistant', error: err });
             });
           }
@@ -324,12 +426,27 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     setIsLoading(true);
 
     if (entryId) {
-      aiMessagesApi.saveMessage(entryId, 'user', msg).catch(err => {
+      persistMessage(entryId, userMsg).catch(err => {
         console.error('[AiCompanion] Failed to persist user message', { entryId, role: 'user', error: err });
       });
     }
 
-    const history = messages.map(m => ({ role: m.role, content: m.content }));
+    // Quick chat turns that had media carry their ids with a not_on_device
+    // note each (the files are only on the phone); never attachments.
+    const history: CompanionHistoryTurn[] = messages.map(m => {
+      const ids = isQuickChat && m.role === 'user' ? m.mediaIds : undefined;
+      if (!ids || ids.length === 0) return { role: m.role, content: m.content };
+      return {
+        role: m.role,
+        content: m.content,
+        media_ids: ids,
+        media_notes: ids.map(id => ({
+          id,
+          reason: 'not_on_device' as const,
+          ...(mediaKinds[id] ? { kind: mediaKinds[id] } : {}),
+        })),
+      };
+    });
 
     try {
       const registerProfile = user?.preferences?.register_profile || 'general';
@@ -344,7 +461,7 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
         setMessages(prev => [...prev, aiMsg]);
         if (!isElite) setDailyUsage(prev => prev + 1);
         if (entryId) {
-          aiMessagesApi.saveMessage(entryId, 'assistant', res.response).catch(err => {
+          persistMessage(entryId, aiMsg).catch(err => {
             console.error('[AiCompanion] Failed to persist assistant message', { entryId, role: 'assistant', error: err });
           });
         }
@@ -505,9 +622,44 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     toast.success(t('aiCompanion_chatCleared'));
   };
 
+  // ── Clear a saved quick chat thread (server-side; deletes its media records) ──
+  const handleClearSavedChat = async () => {
+    if (!entryId || isClearing) return;
+    setIsClearing(true);
+    try {
+      const res = await aiMessagesApi.deleteMessages(entryId);
+      if (res?.success) {
+        setMessages([]);
+        setMediaKinds({});
+        setShowClearConfirm(false);
+        toast.success(t('aiCompanion_chatCleared'));
+      } else {
+        toast.error(t('common_networkError'));
+      }
+    } catch {
+      toast.error(t('common_networkError'));
+    }
+    setIsClearing(false);
+  };
+
   const currentMode = AI_MODES.find(m => m.id === mode) || AI_MODES[0];
   const remainingResponses = FREE_DAILY_LIMIT - dailyUsage;
   const hasMessages = messages.length > 0;
+  const chatHasMedia = isQuickChat && messages.some(m => m.mediaIds && m.mediaIds.length > 0);
+  const canClearSavedChat = isQuickChat && !!entryId && hasMessages;
+
+  const clearConfirmBody = (
+    <>
+      <p className="text-xs mb-2" style={{ color: 'var(--foreground)', fontFamily: FONT }}>
+        {t('aiCompanion_discardConfirm')}
+      </p>
+      {chatHasMedia && (
+        <p className="text-xs mb-2 font-semibold" style={{ color: '#ef4444', fontFamily: FONT }}>
+          {t('aiCompanion_clearDeletesMedia')}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -567,6 +719,18 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
                 <Crown size={10} /> {t('aiCompanion_unlimited')}
               </div>
             )}
+            {canClearSavedChat && (
+              <button
+                onClick={() => setShowClearConfirm(v => !v)}
+                aria-label={t('aiCompanion_clearChat')}
+                aria-expanded={showClearConfirm}
+                title={t('aiCompanion_clearChat')}
+                className="p-1.5 rounded-lg hover:bg-accent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A84C]"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
+            )}
             <button
               onClick={onClose}
               className="p-1.5 rounded-lg hover:bg-accent transition-colors"
@@ -576,6 +740,43 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
             </button>
           </div>
         </div>
+
+        {/* ── Clear a saved quick chat (confirm; warns when it has media) ── */}
+        <AnimatePresence>
+          {canClearSavedChat && showClearConfirm && (
+            <motion.div
+              role="alertdialog"
+              aria-label={t('aiCompanion_clearChat')}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              className="mx-3 my-2 px-3 py-2 rounded-lg"
+              style={{ backgroundColor: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.2)' }}
+              onKeyDown={e => { if (e.key === 'Escape') setShowClearConfirm(false); }}
+            >
+              {clearConfirmBody}
+              <div className="flex gap-2">
+                <button
+                  onClick={handleClearSavedChat}
+                  disabled={isClearing}
+                  className="flex-1 py-1 rounded-md text-xs font-semibold transition-colors disabled:opacity-50 flex items-center justify-center gap-1"
+                  style={{ backgroundColor: '#ef4444', color: '#fff', fontFamily: FONT }}
+                >
+                  {isClearing && <Loader2 size={11} className="animate-spin" aria-hidden="true" />}
+                  {t('aiCompanion_yesDiscard')}
+                </button>
+                <button
+                  autoFocus
+                  onClick={() => setShowClearConfirm(false)}
+                  className="flex-1 py-1 rounded-md text-xs transition-colors"
+                  style={{ backgroundColor: 'var(--muted)', color: 'var(--foreground)', fontFamily: FONT }}
+                >
+                  {t('common_cancel')}
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* ── Mode selector ── */}
         {showModes && (
@@ -753,9 +954,7 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
                     className="mx-3 mb-2 px-3 py-2 rounded-lg"
                     style={{ backgroundColor: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.2)' }}
                   >
-                    <p className="text-xs mb-2" style={{ color: 'var(--foreground)', fontFamily: FONT }}>
-                      {t('aiCompanion_discardConfirm')}
-                    </p>
+                    {clearConfirmBody}
                     <div className="flex gap-2">
                       <button
                         onClick={handleBurn}
@@ -901,8 +1100,18 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
               )}
             </div>
           ) : (
-            messages.map(msg => (
-              <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            messages.map(msg => {
+              const media = isQuickChat && msg.mediaIds && msg.mediaIds.length > 0 ? msg.mediaIds : null;
+              const hasText = msg.content.trim().length > 0;
+              return (
+              <div
+                key={msg.id}
+                className={`flex flex-col gap-1.5 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
+              >
+                {media && (
+                  <MediaPlaceholders ids={media} kinds={mediaKinds} alignEnd={msg.role === 'user'} />
+                )}
+                {(hasText || !media) && (
                 <div
                   className="max-w-[85%] px-4 py-3 rounded-2xl text-sm leading-relaxed"
                   style={msg.role === 'user' ? {
@@ -923,8 +1132,10 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
                     msg.content
                   )}
                 </div>
+                )}
               </div>
-            ))
+              );
+            })
           )}
           {isLoading && (
             <div className="flex justify-start">

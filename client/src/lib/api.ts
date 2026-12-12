@@ -229,12 +229,23 @@ export const journalApi = {
 
 // ============ AI API ============
 
+// A history turn for /api/ai/companion. Quick chat turns that had media carry
+// its ids plus a note per id (backend src/services/chat_media.py). The web
+// never has the files, so every note is not_on_device and no attachments are
+// sent.
+export interface CompanionHistoryTurn {
+  role: string;
+  content: string;
+  media_ids?: string[];
+  media_notes?: Array<{ id: string; reason: 'not_on_device'; kind?: 'image' | 'video' }>;
+}
+
 export const aiApi = {
   async sendMessage(
     message: string,
     mode: string,
     entryContext?: string,
-    history: Array<{ role: string; content: string }> = [],
+    history: CompanionHistoryTurn[] = [],
     userName?: string,
     userStyle?: string,
     language?: string
@@ -285,11 +296,31 @@ export const aiMessagesApi = {
     return res.json();
   },
 
-  async saveMessage(entryId: number, role: 'user' | 'assistant', content: string) {
+  // clientCreatedAt: when the message was written (UTC ISO), so a message
+  // saved late keeps its place in the thread. The response carries the new id.
+  async saveMessage(entryId: number, role: 'user' | 'assistant', content: string, clientCreatedAt?: string) {
     const res = await authFetch(`/api/entries/${entryId}/ai-messages`, {
       method: 'POST',
-      body: JSON.stringify({ role, content }),
+      body: JSON.stringify({
+        role,
+        content,
+        ...(clientCreatedAt ? { client_created_at: clientCreatedAt } : {}),
+      }),
     });
+    return res.json();
+  },
+
+  // Clears the thread. For a quick chat the backend also deletes its
+  // photo/video records (and returns deleted_media_ids).
+  async deleteMessages(entryId: number) {
+    const res = await authFetch(`/api/entries/${entryId}/ai-messages`, { method: 'DELETE' });
+    return res.json();
+  },
+
+  // Photo/video metadata records of an entry (never the bytes): tells a
+  // quick chat's media ids apart as photo or video.
+  async getMediaRecords(entryId: number) {
+    const res = await authFetch(`/api/journal/entries/${entryId}/media`);
     return res.json();
   },
 };

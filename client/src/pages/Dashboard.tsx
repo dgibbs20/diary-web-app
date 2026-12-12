@@ -427,6 +427,7 @@ export default function Dashboard() {
                   entryContext={currentEditorContent || selectedEntry?.content || ''}
                   userName={user?.fullname || user?.username}
                   entryId={selectedEntry?.id ?? null}
+                  isQuickChat={selectedEntry?.input_method === 'ai_quick_chat'}
                   onClose={() => setShowAiPanel(false)}
                   onQuickChatSaved={fetchEntries}
                 />
