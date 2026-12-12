@@ -12,12 +12,10 @@
  * transcript markers and all), delete. Clear chat (with the media warning)
  * lives in the thread's header.
  *
- * Burn matches the app (ai_chat_screen.dart `_showBurnOptions`,
- * core/media/quick_chat_clear.dart `clearQuickChatNow`): the burn time is
- * saved, then the chat is cleared on the server at once (DELETE
- * ai-messages: messages and photo/video records); the entry itself burns at
- * the chosen time. As in the app, picking the date and time is the only
- * confirmation, and a failed clear is left to the server's burn.
+ * Burn matches the app (ai_chat_screen.dart `_showBurnOptions`): it only
+ * schedules (burn_mode + end_time). The chat, its messages and its media
+ * stay until the burn time, when the server deletes the entry with
+ * everything on it (backend services/entry_deletion.py).
  */
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
@@ -30,7 +28,7 @@ import BurnTimePicker from './BurnTimePicker';
 import BurnCountdown from './BurnCountdown';
 import ExportDialog from './ExportDialog';
 import PaywallModal from './PaywallModal';
-import { journalApi, exportApi, aiMessagesApi } from '@/lib/api';
+import { journalApi, exportApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import type { JournalEntry } from '@/pages/Dashboard';
 
@@ -56,9 +54,6 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
   const [showExportDialog, setShowExportDialog] = useState(false);
   const [showExportPaywall, setShowExportPaywall] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
-  // Bumped after a burn clears the chat: the thread remounts and reloads
-  // (empty) from the server.
-  const [threadVersion, setThreadVersion] = useState(0);
 
   // Another quick chat selected while this view stays mounted.
   useEffect(() => {
@@ -67,6 +62,16 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
     setShowBurnPicker(false);
     setShowDeleteConfirm(false);
   }, [entry.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // At the burn time the server deletes the entry with everything on it;
+  // an open thread closes then (the list's burn refresh drops the entry).
+  useEffect(() => {
+    if (!burnMode || !burnDate) return;
+    const delay = Math.max(0, burnDate.getTime() - Date.now());
+    if (delay > 2_147_000_000) return; // beyond setTimeout's range (~24 days)
+    const timer = setTimeout(() => onDeleted(entry.id), delay);
+    return () => clearTimeout(timer);
+  }, [burnMode, burnDate, entry.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Burn: only burn_mode/end_time are sent (a partial PUT), so the entry's
   // content, title and input_method stay as the app wrote them.
@@ -81,14 +86,6 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
         setBurnMode(on);
         setBurnDate(on ? date : null);
         if (res.entry) onUpdated(res.entry);
-        if (on) {
-          try {
-            await aiMessagesApi.deleteMessages(entry.id);
-          } catch {
-            console.error('[QuickChatThreadView] Clear on burn failed; the server removes everything at burn time');
-          }
-          setThreadVersion(v => v + 1);
-        }
       } else {
         toast.error(res?.error?.message || t('common_networkError'));
       }
@@ -220,7 +217,6 @@ export default function QuickChatThreadView({ entry, userName, onBack, onDeleted
       <div className="flex-1 min-h-0 flex justify-center">
         <div className="h-full w-full max-w-2xl" style={{ borderLeft: '1px solid var(--border)', borderRight: '1px solid var(--border)' }}>
           <AiCompanion
-            key={`${entry.id}-${threadVersion}`}
             variant="thread"
             entryId={entry.id}
             isQuickChat
