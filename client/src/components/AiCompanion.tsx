@@ -45,6 +45,9 @@ interface AiCompanionProps {
   // The open entry is a quick chat (input_method 'ai_quick_chat'): its
   // messages may carry media_ids from the app.
   isQuickChat?: boolean;
+  // 'drawer': the right-hand AI panel (default). 'thread': a saved quick
+  // chat shown in the main canvas (QuickChatThreadView): full width, no close.
+  variant?: 'drawer' | 'thread';
   onClose: () => void;
   onQuickChatSaved?: () => void;
 }
@@ -145,7 +148,7 @@ function downloadTextFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function AiCompanion({ entryContext, userName, entryId, isQuickChat = false, onClose, onQuickChatSaved }: AiCompanionProps) {
+export default function AiCompanion({ entryContext, userName, entryId, isQuickChat = false, variant = 'drawer', onClose, onQuickChatSaved }: AiCompanionProps) {
   const { t, i18n } = useTranslation();
   const { isElite, user } = useAuth();
   const companionName = user?.preferences?.companion_name;
@@ -663,7 +666,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
 
   return (
     <>
-      <div className="h-full flex flex-col" style={{ width: 380, backgroundColor: 'var(--card)' }}>
+      <div className="h-full flex flex-col" style={{ width: variant === 'thread' ? '100%' : 380, backgroundColor: 'var(--card)' }}>
 
         {/* ── Header ── */}
         <div
@@ -731,13 +734,15 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
                 <Trash2 size={16} aria-hidden="true" />
               </button>
             )}
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg hover:bg-accent transition-colors"
-              style={{ color: 'var(--muted-foreground)' }}
-            >
-              <X size={16} />
-            </button>
+            {variant === 'drawer' && (
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg hover:bg-accent transition-colors"
+                style={{ color: 'var(--muted-foreground)' }}
+              >
+                <X size={16} />
+              </button>
+            )}
           </div>
         </div>
 

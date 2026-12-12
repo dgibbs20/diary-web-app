@@ -13,6 +13,7 @@ import Sidebar from '@/components/Sidebar';
 import JournalList from '@/components/JournalList';
 import JournalEditor from '@/components/JournalEditor';
 import AiCompanion from '@/components/AiCompanion';
+import QuickChatThreadView from '@/components/QuickChatThreadView';
 import SettingsPanel from '@/components/SettingsPanel';
 import MoodPicker from '@/components/MoodPicker';
 import LoginOnboardingFlow from '@/components/LoginOnboardingFlow';
@@ -265,6 +266,10 @@ export default function Dashboard() {
     setPendingMoodForEntry(null);
   };
 
+  // A saved quick chat opens as its message thread, never in the editor (its
+  // content is the app's transcript, with [Photo] markers baked in).
+  const quickChatOpen = viewMode === 'editor' && selectedEntry?.input_method === 'ai_quick_chat';
+
   // Filter entries
   const filteredEntries = entries.filter(entry => {
     const matchesSearch = !searchQuery ||
@@ -339,7 +344,26 @@ export default function Dashboard() {
                 </motion.div>
               )}
 
-              {viewMode === 'editor' && (
+              {quickChatOpen && selectedEntry && (
+                <motion.div
+                  key="quick-chat"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="flex-1 overflow-hidden"
+                >
+                  <QuickChatThreadView
+                    entry={selectedEntry}
+                    userName={user?.fullname || user?.username}
+                    onBack={handleBackToList}
+                    onDeleted={handleEntryDeleted}
+                    onUpdated={handleEntrySaved}
+                  />
+                </motion.div>
+              )}
+
+              {viewMode === 'editor' && !quickChatOpen && (
                 <motion.div
                   key="editor"
                   initial={{ opacity: 0 }}
@@ -414,7 +438,9 @@ export default function Dashboard() {
 
           {/* AI Companion Drawer */}
           <AnimatePresence>
-            {showAiPanel && (
+            {/* Hidden while a saved quick chat fills the canvas: that view is
+                already the companion, on the same thread. */}
+            {showAiPanel && !quickChatOpen && (
               <motion.div
                 initial={{ width: 0, opacity: 0 }}
                 animate={{ width: 380, opacity: 1 }}
