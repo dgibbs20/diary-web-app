@@ -13,7 +13,7 @@ import { useLocation } from 'wouter';
 interface PaywallModalProps {
   isOpen: boolean;
   onClose: () => void;
-  feature: 'ai_modes' | 'ai_limit' | 'export' | 'ghost_mode' | 'analytics' | 'general';
+  feature: 'ai_modes' | 'ai_trial_ended' | 'export' | 'ghost_mode' | 'analytics' | 'general';
 }
 
 const FEATURE_INFO: Record<string, { icon: React.ReactNode; title: string; description: string }> = {
@@ -22,10 +22,10 @@ const FEATURE_INFO: Record<string, { icon: React.ReactNode; title: string; descr
     title: 'Unlock All AI Modes',
     description: 'Friend, Mirror, and Insight modes are exclusive to diAry Elite. Upgrade to access deeper, more personalized AI conversations.',
   },
-  ai_limit: {
+  ai_trial_ended: {
     icon: <Brain size={28} />,
-    title: 'AI Response Limit Reached',
-    description: "You've used all 5 free AI responses for today. Upgrade to diAry Elite for unlimited AI companion conversations.",
+    title: 'Your free trial has ended',
+    description: 'Upgrade to diAry Elite to keep talking with your AI companion.',
   },
   export: {
     icon: <FileText size={28} />,
