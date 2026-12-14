@@ -11,9 +11,10 @@
  * - Delete / Discard (same as burn with confirmation)
  *
  * PAYWALL GATING:
- * - Free users: 5 AI responses/day, only Auto + Vault modes
- * - Elite users: Unlimited responses, all 5 modes
- * - When limit hit or restricted mode selected → PaywallModal
+ * - The server decides whether AI may reply (7-day trial, Day 8 farewell,
+ *   Elite). There is no client-side reply count; when the server refuses
+ *   (see TRIAL_ENDED_CODES) the upgrade screen opens.
+ * - Free users: only Auto + Vault modes; Elite: all 5 modes
  */
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -35,7 +36,15 @@ const GOLD = '#C9A84C';
 const GOLD_DARK = '#A8863A';
 
 const FREE_MODES = ['auto', 'vault'];
-const FREE_DAILY_LIMIT = 5;
+
+// Server error codes meaning "AI is no longer free for this account": the
+// Day 8 farewell is used up, or the trial has ended (Day 9+).
+const TRIAL_ENDED_CODES = new Set([
+  'DAY_8_LIMIT_REACHED',
+  'AI_PERMANENTLY_BLOCKED',
+  'TRIAL_EXPIRED',
+  'AI_TRIAL_EXPIRED',
+]);
 
 interface AiCompanionProps {
   entryContext?: string;
@@ -95,8 +104,9 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
   const [mode, setMode] = useState('auto');
   const [isLoading, setIsLoading] = useState(false);
   const [showModes, setShowModes] = useState(false);
-  const [dailyUsage, setDailyUsage] = useState(0);
-  const [paywallFeature, setPaywallFeature] = useState<'ai_modes' | 'ai_limit' | null>(null);
+  // Set only from the server: /api/ai/usage says ai_blocked, or a reply was refused.
+  const [aiLocked, setAiLocked] = useState(false);
+  const [paywallFeature, setPaywallFeature] = useState<'ai_modes' | 'ai_trial_ended' | null>(null);
 
   // ── Quick Chat action bar state ──
   const [entryTitle, setEntryTitle] = useState('');
@@ -131,17 +141,24 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     month: 'short', day: 'numeric', year: 'numeric',
   })}`;
 
-  // Fetch AI usage on mount for free users
+  // Ask the server whether AI is blocked for this account (trial over).
   useEffect(() => {
-    if (!isElite) {
-      aiApi.getUsage().then(res => {
-        if (res.success && res.usage) {
-          const used = res.usage.ai_responses?.used ?? res.usage.ai_responses_today ?? 0;
-          setDailyUsage(used);
-        }
-      }).catch(() => {});
+    if (isElite) {
+      setAiLocked(false);
+      return;
     }
+    aiApi.getUsage().then(res => {
+      if (res?.success && res.usage) setAiLocked(res.usage.ai_blocked === true);
+    }).catch(() => {});
   }, [isElite]);
+
+  // A refused reply: true when the server said the trial is over.
+  const handleTrialEnded = (code: string | undefined): boolean => {
+    if (!code || !TRIAL_ENDED_CODES.has(code)) return false;
+    setAiLocked(true);
+    setPaywallFeature('ai_trial_ended');
+    return true;
+  };
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -258,7 +275,7 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     if (isHydratingRef.current) return;
     if (!entryContext || messages.length > 0) return;
     const autoGreet = async () => {
-      if (!isElite && dailyUsage >= FREE_DAILY_LIMIT) return;
+      if (aiLocked) return;
       setIsLoading(true);
       try {
         const registerProfile = user?.preferences?.register_profile || 'general';
@@ -278,12 +295,13 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
             content: res.response,
             timestamp: new Date(),
           }]);
-          if (!isElite) setDailyUsage(prev => prev + 1);
           if (entryId) {
             aiMessagesApi.saveMessage(entryId, 'assistant', res.response).catch(err => {
               console.error('[AiCompanion] Failed to persist auto-greet reply', { entryId, role: 'assistant', error: err });
             });
           }
+        } else {
+          handleTrialEnded(res?.error?.code);
         }
       } catch {
         // silent fail — user can still type manually
@@ -308,8 +326,8 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
     const msg = input.trim();
     if (!msg || isLoading) return;
 
-    if (!isElite && dailyUsage >= FREE_DAILY_LIMIT) {
-      setPaywallFeature('ai_limit');
+    if (aiLocked) {
+      setPaywallFeature('ai_trial_ended');
       return;
     }
 
@@ -342,7 +360,6 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
           timestamp: new Date(),
         };
         setMessages(prev => [...prev, aiMsg]);
-        if (!isElite) setDailyUsage(prev => prev + 1);
         if (entryId) {
           aiMessagesApi.saveMessage(entryId, 'assistant', res.response).catch(err => {
             console.error('[AiCompanion] Failed to persist assistant message', { entryId, role: 'assistant', error: err });
@@ -350,8 +367,8 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
         }
       } else {
         const errorCode = res.error?.code;
-        if (errorCode === 'AI_LIMIT_REACHED' || errorCode === 'DAILY_LIMIT_EXCEEDED') {
-          setPaywallFeature('ai_limit');
+        if (handleTrialEnded(errorCode)) {
+          // upgrade screen is open; never show the server's text
         } else if (errorCode === 'ELITE_ONLY' || errorCode === 'MODE_RESTRICTED') {
           setPaywallFeature('ai_modes');
         } else if (errorCode === 'AI_CONSENT_DECLINED') {
@@ -506,7 +523,6 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
   };
 
   const currentMode = AI_MODES.find(m => m.id === mode) || AI_MODES[0];
-  const remainingResponses = FREE_DAILY_LIMIT - dailyUsage;
   const hasMessages = messages.length > 0;
 
   return (
@@ -547,18 +563,6 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {!isElite && (
-              <div
-                className="px-2.5 py-1 rounded-full text-xs font-medium"
-                style={{
-                  fontFamily: FONT,
-                  backgroundColor: remainingResponses <= 1 ? 'rgba(220, 50, 50, 0.1)' : 'rgba(201,168,76,0.1)',
-                  color: remainingResponses <= 1 ? '#DC3232' : GOLD_DARK,
-                }}
-              >
-                {remainingResponses > 0 ? `${remainingResponses} ${t('aiCompanion_left')}` : t('aiCompanion_limitReached')}
-              </div>
-            )}
             {isElite && (
               <div
                 className="px-2.5 py-1 rounded-full text-xs font-medium flex items-center gap-1"
@@ -891,14 +895,6 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
                   {t('aiCompanion_entryContext')}
                 </p>
               )}
-              {!isElite && (
-                <p
-                  className="text-xs mt-3"
-                  style={{ color: 'var(--muted-foreground)', fontFamily: FONT }}
-                >
-                  {t('aiCompanion_freeRemaining', { count: remainingResponses, total: FREE_DAILY_LIMIT })}
-                </p>
-              )}
             </div>
           ) : (
             messages.map(msg => (
@@ -941,9 +937,9 @@ export default function AiCompanion({ entryContext, userName, entryId, onClose, 
 
         {/* ── Input ── */}
         <div className="px-4 py-3" style={{ borderTop: '1px solid var(--border)' }}>
-          {!isElite && dailyUsage >= FREE_DAILY_LIMIT ? (
+          {aiLocked ? (
             <button
-              onClick={() => setPaywallFeature('ai_limit')}
+              onClick={() => setPaywallFeature('ai_trial_ended')}
               className="w-full py-3 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
               style={{
                 fontFamily: FONT,

@@ -28,8 +28,9 @@ const LOGO_ELITE = '/assets/images/logo_elite.png';
 interface PlanFeature {
   key: string;
   icon: React.ReactNode;
-  free: boolean | string;
-  elite: boolean | string;
+  // { key }: available, with a short localized note shown after the name
+  free: boolean | { key: string };
+  elite: boolean | { key: string };
 }
 
 const FEATURES: PlanFeature[] = [
@@ -38,10 +39,10 @@ const FEATURES: PlanFeature[] = [
   { key: 'subscription_feat_basicMood', icon: <Sparkles size={18} />, free: true, elite: true },
   { key: 'subscription_feat_basicStats', icon: <BarChart3 size={18} />, free: true, elite: true },
   { key: 'subscription_feat_biometric', icon: <Lock size={18} />, free: true, elite: true },
-  { key: 'subscription_feat_aiResponses', icon: <Brain size={18} />, free: '5 / day', elite: 'Unlimited' },
-  { key: 'subscription_feat_aiModesBasic', icon: <Brain size={18} />, free: true, elite: true },
+  { key: 'subscription_feat_aiResponses', icon: <Brain size={18} />, free: { key: 'subscription_val_trial7Days' }, elite: { key: 'aiCompanion_unlimited' } },
+  { key: 'subscription_feat_aiModesBasic', icon: <Brain size={18} />, free: { key: 'subscription_val_trial7Days' }, elite: true },
   { key: 'subscription_feat_aiModesAdvanced', icon: <Brain size={18} />, free: false, elite: true },
-  { key: 'subscription_feat_voice', icon: <Mic size={18} />, free: '3 / day', elite: 'Unlimited' },
+  { key: 'subscription_feat_voice', icon: <Mic size={18} />, free: { key: 'subscription_val_trial7Days' }, elite: { key: 'aiCompanion_unlimited' } },
   { key: 'subscription_feat_analytics', icon: <BarChart3 size={18} />, free: false, elite: true },
   { key: 'subscription_feat_moodTrends', icon: <Sparkles size={18} />, free: false, elite: true },
   { key: 'subscription_feat_export', icon: <FileText size={18} />, free: false, elite: true },
@@ -193,7 +194,7 @@ export default function Subscription() {
             <div className="space-y-3">
               {FEATURES.map((f, i) => {
                 const val = f.free;
-                const available = val === true || typeof val === 'string';
+                const available = val !== false;
                 return (
                   <div key={i} className="flex items-center gap-3">
                     <div
@@ -217,9 +218,9 @@ export default function Subscription() {
                       }}
                     >
                       {t(f.key)}
-                      {typeof val === 'string' && (
+                      {typeof val === 'object' && (
                         <span className="ml-1 font-semibold" style={{ color: '#8B7B6E' }}>
-                          ({val})
+                          ({t(val.key)})
                         </span>
                       )}
                     </span>
@@ -330,9 +331,9 @@ export default function Subscription() {
                       }}
                     >
                       {t(f.key)}
-                      {typeof val === 'string' && (
+                      {typeof val === 'object' && (
                         <span className="ml-1 font-semibold" style={{ color: '#C9A84C' }}>
-                          ({val})
+                          ({t(val.key)})
                         </span>
                       )}
                     </span>
