@@ -449,7 +449,7 @@
   "subscription_feat_export": "Esportazione diario (PDF)",
   "subscription_feat_ghost": "Ghost Mode (Privacy)",
   "subscription_feat_priority": "Supporto prioritario",
-  "subscription_val_trial7Days": "Illimitate, i primi 7 giorni",
+  "subscription_val_trial7Days": "Illimitato, i primi 7 giorni",
   "aiConsent_title": "Prima che l'IA di diAry legga il tuo diario",
   "aiConsent_intro": "Le funzioni di IA di diAry (il compagno, le riflessioni, le conversazioni vocali, la trascrizione, la lettura della scrittura a mano e la lettura ad alta voce) funzionano inviando i tuoi contenuti a due aziende di IA:",
   "aiConsent_anthropic": "Anthropic (Claude): scrive le risposte del compagno e le tue riflessioni.",
