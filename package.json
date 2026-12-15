@@ -10,7 +10,8 @@
     "preview": "vite preview --host",
     "check": "tsc --noEmit",
     "format": "prettier --write .",
-    "check:csp": "node scripts/check-csp.mjs"
+    "check:csp": "node scripts/check-csp.mjs",
+    "check:history": "node scripts/check-companion-history.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

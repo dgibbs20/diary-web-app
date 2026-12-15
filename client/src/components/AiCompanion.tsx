@@ -32,6 +32,7 @@ import { getLogoSrc } from '@/utils/logoHelper';
 import { Streamdown } from 'streamdown';
 import { toast } from 'sonner';
 import PaywallModal from './PaywallModal';
+import { buildCompanionHistory, hasUnknownMediaKind, withTimeout, type MediaKind } from '@/lib/companionHistory';
 
 const FONT = "'Cormorant Garamond', Georgia, serif";
 const GOLD = '#C9A84C';
@@ -94,7 +95,6 @@ interface MediaRecord {
   duration_seconds?: number | null;
 }
 
-type MediaKind = 'image' | 'video';
 
 // The backend writes created_at without an offset (naive UTC).
 function parseServerTime(value: string | null | undefined): Date {
@@ -194,6 +194,10 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
 
   // ── Saved quick chat thread: media kinds and clearing ──
   const [mediaKinds, setMediaKinds] = useState<Record<string, MediaKind>>({});
+  // The pending media-records load (photo or video per id). A message sent
+  // before it finishes waits for it briefly, so video notes say 'video' and
+  // the server adds what is said in the video.
+  const mediaKindsLoad = useRef<Promise<Record<string, MediaKind>> | null>(null);
   const [mediaDurations, setMediaDurations] = useState<Record<string, number>>({});
   // Saved quick chat shown as a thread: after messages are sent here, the
   // entry's transcript content is rewritten like the app does (debounced).
@@ -274,6 +278,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
     setShowBurnPicker(false);
     setBurnCountdown('');
     setMediaKinds({});
+    mediaKindsLoad.current = null;
     setMediaDurations({});
     setShowClearConfirm(false);
     setIsClearing(false);
@@ -365,9 +370,9 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
           if (loaded.some(m => m.mediaIds)) {
             // Photo or video? Only the metadata records say; until they load
             // (or if they can't), placeholders read as photos.
-            aiMessagesApi.getMediaRecords(id).then(mr => {
-              if (cancelled || !mr?.success || !Array.isArray(mr.media)) return;
+            mediaKindsLoad.current = aiMessagesApi.getMediaRecords(id).then(mr => {
               const kinds: Record<string, MediaKind> = {};
+              if (cancelled || !mr?.success || !Array.isArray(mr.media)) return kinds;
               const durations: Record<string, number> = {};
               for (const r of mr.media as MediaRecord[]) {
                 if (r.client_media_id && (r.media_type === 'image' || r.media_type === 'video')) {
@@ -378,7 +383,8 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
               }
               setMediaKinds(kinds);
               setMediaDurations(durations);
-            }).catch(() => {});
+              return kinds;
+            }).catch(() => ({} as Record<string, MediaKind>));
           }
         }
       } catch (err) {
@@ -514,21 +520,13 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
     }
 
     // Quick chat turns that had media carry their ids with a not_on_device
-    // note each (the files are only on the phone); never attachments.
-    const history: CompanionHistoryTurn[] = messages.map(m => {
-      const ids = isQuickChat && m.role === 'user' ? m.mediaIds : undefined;
-      if (!ids || ids.length === 0) return { role: m.role, content: m.content };
-      return {
-        role: m.role,
-        content: m.content,
-        media_ids: ids,
-        media_notes: ids.map(id => ({
-          id,
-          reason: 'not_on_device' as const,
-          ...(mediaKinds[id] ? { kind: mediaKinds[id] } : {}),
-        })),
-      };
-    });
+    // note each (the files are only on the phone); never attachments. Videos
+    // say so (kind: 'video'): the server then adds what is said in them.
+    let kinds = mediaKinds;
+    if (hasUnknownMediaKind(messages, isQuickChat, kinds) && mediaKindsLoad.current) {
+      kinds = { ...kinds, ...(await withTimeout(mediaKindsLoad.current, 3000, {})) };
+    }
+    const history: CompanionHistoryTurn[] = buildCompanionHistory(messages, isQuickChat, kinds);
 
     try {
       const registerProfile = user?.preferences?.register_profile || 'general';
@@ -715,6 +713,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
         cancelTranscriptSave();
         setMessages([]);
         setMediaKinds({});
+        mediaKindsLoad.current = null;
         setShowClearConfirm(false);
         toast.success(t('aiCompanion_chatCleared'));
       } else {
