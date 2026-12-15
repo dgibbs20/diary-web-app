@@ -33,6 +33,7 @@ import { Streamdown } from 'streamdown';
 import { toast } from 'sonner';
 import PaywallModal from './PaywallModal';
 import { buildCompanionHistory, hasUnknownMediaKind, withTimeout, type MediaKind } from '@/lib/companionHistory';
+import { afterRendered, chatScrollAction, scrollTopForElementStart } from '@/lib/chatScroll';
 
 const FONT = "'Cormorant Garamond', Georgia, serif";
 const GOLD = '#C9A84C';
@@ -207,7 +208,13 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesPanelRef = useRef<HTMLDivElement>(null);
+  // Scroll bookkeeping (lib/chatScroll): the message count last seen, whether
+  // the next change is a saved chat being loaded, and a token so a scroll
+  // still waiting for a reply to render is dropped if a newer one starts.
+  const scrolledCountRef = useRef(0);
+  const loadedChatRef = useRef(false);
+  const scrollTokenRef = useRef(0);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   // Previous entryId across renders — a ref (not state) so comparing it doesn't
@@ -247,9 +254,47 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
     return true;
   };
 
+  // User sends: to the bottom. AI reply: its start to the top of the panel,
+  // once it has rendered. Saved chat opened: shown from its first message.
+  // Only the panel scrolls, never the page.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const panel = messagesPanelRef.current;
+    const action = chatScrollAction(scrolledCountRef.current, messages, loadedChatRef.current);
+    scrolledCountRef.current = messages.length;
+    loadedChatRef.current = false;
+    if (!panel || action === 'none') return;
+    const token = ++scrollTokenRef.current;
+    if (action === 'top') {
+      panel.scrollTop = 0;
+      return;
+    }
+    if (action === 'bottom') {
+      requestAnimationFrame(() => {
+        if (token === scrollTokenRef.current) panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
+      });
+      return;
+    }
+    const replies = panel.querySelectorAll<HTMLElement>('[data-chat-message]');
+    const reply = replies[replies.length - 1];
+    if (!reply) return;
+    afterRendered(reply).then(() => {
+      if (token !== scrollTokenRef.current) return;
+      const gap = parseFloat(getComputedStyle(panel).paddingTop) || 0;
+      const top = scrollTopForElementStart(
+        panel.scrollTop, panel.getBoundingClientRect().top, reply.getBoundingClientRect().top, gap);
+      panel.scrollTo({ top, behavior: 'smooth' });
+    });
   }, [messages]);
+
+  // "Thinking…" appears under the user's message: keep the bottom in view.
+  useEffect(() => {
+    const panel = messagesPanelRef.current;
+    if (!isLoading || !panel) return;
+    const token = ++scrollTokenRef.current;
+    requestAnimationFrame(() => {
+      if (token === scrollTokenRef.current) panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' });
+    });
+  }, [isLoading]);
 
   useEffect(() => {
     if (editingTitle && titleInputRef.current) {
@@ -366,6 +411,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
               ? m.media_ids.map(mid => String(mid).toLowerCase())
               : undefined,
           }));
+          loadedChatRef.current = true;
           setMessages(loaded);
           if (loaded.some(m => m.mediaIds)) {
             // Photo or video? Only the metadata records say; until they load
@@ -1134,7 +1180,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
         </AnimatePresence>
 
         {/* ── Messages ── */}
-        <div className="flex-1 overflow-y-auto diary-scrollbar px-4 py-4 space-y-4">
+        <div ref={messagesPanelRef} className="flex-1 overflow-y-auto diary-scrollbar px-4 py-4 space-y-4">
           {messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center px-4">
               <img
@@ -1170,6 +1216,7 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
               return (
               <div
                 key={msg.id}
+                data-chat-message={msg.role}
                 className={`flex flex-col gap-1.5 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
               >
                 {media && (
@@ -1211,7 +1258,6 @@ export default function AiCompanion({ entryContext, userName, entryId, isQuickCh
               </div>
             </div>
           )}
-          <div ref={messagesEndRef} />
         </div>
 
         {/* ── Input ── */}
